@@ -1,0 +1,268 @@
+# 🚀 Projeto Completo: Partner API (Versão para Iniciantes)
+
+Este projeto implementa o teste técnico do **Zé Delivery** com foco em **aprendizado** e boas práticas básicas.
+
+---
+
+# 📌 1) Tecnologias escolhidas (simples para iniciantes)
+
+* **Node.js + TypeScript** (fácil de aprender)
+* **Express.js** (framework simples)
+* **PostgreSQL + PostGIS** (banco com suporte a mapas)
+* **Docker** (para rodar tudo sem instalar nada)
+
+---
+
+# 📂 2) Estrutura do Projeto
+
+```
+partner-api/
+ ├── src/
+ │   ├── controllers/
+ │   ├── services/
+ │   ├── repositories/
+ │   ├── app.ts
+ │   ├── db.ts
+ │   └── server.ts
+ ├── docker-compose.yml
+ ├── package.json
+ ├── tsconfig.json
+ └── README.md
+```
+
+---
+
+# 🐳 3) Docker Compose (PostGIS + API)
+
+```yaml
+version: '3.8'
+
+services:
+  db:
+    image: postgis/postgis
+    container_name: partner_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: partnerdb
+    ports:
+      - "5432:5432"
+
+  api:
+    build: .
+    container_name: partner_api
+    depends_on:
+      - db
+    environment:
+      DB_URL: postgres://postgres:postgres@db:5432/partnerdb
+    ports:
+      - "3000:3000"
+```
+
+---
+
+# 🧠 4) Banco de Dados (PostGIS)
+
+## 📌 Script SQL
+
+```sql
+CREATE EXTENSION postgis;
+
+CREATE TABLE partners (
+  id TEXT PRIMARY KEY,
+  trading_name TEXT NOT NULL,
+  owner_name TEXT NOT NULL,
+  document TEXT UNIQUE NOT NULL,
+  coverage_area GEOGRAPHY(MULTIPOLYGON, 4326) NOT NULL,
+  address GEOGRAPHY(POINT, 4326) NOT NULL
+);
+
+CREATE INDEX idx_coverage_area ON partners USING GIST (coverage_area);
+CREATE INDEX idx_address ON partners USING GIST (address);
+```
+
+---
+
+# 📦 5) package.json
+
+```json
+{
+  "name": "partner-api",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "ts-node-dev src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "pg": "^8.11.0"
+  },
+  "devDependencies": {
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.0.0"
+  }
+}
+```
+
+---
+
+# ⚙️ 6) Configuração TypeScript (tsconfig.json)
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "CommonJS",
+    "outDir": "dist",
+    "rootDir": "src",
+    "strict": true
+  }
+}
+```
+
+---
+
+# 🔌 7) Conexão com Banco (src/db.ts)
+
+```ts
+import { Pool } from "pg";
+
+export const pool = new Pool({
+  connectionString: process.env.DB_URL,
+});
+```
+
+---
+
+# 🌐 8) API Express (src/app.ts)
+
+```ts
+import express from "express";
+import { pool } from "./db";
+
+const app = express();
+app.use(express.json());
+
+// Criar parceiro
+app.post("/partners", async (req, res) => {
+  const p = req.body;
+
+  await pool.query(
+    `INSERT INTO partners (id, trading_name, owner_name, document, coverage_area, address)
+     VALUES ($1,$2,$3,$4,
+     ST_SetSRID(ST_GeomFromGeoJSON($5),4326),
+     ST_SetSRID(ST_GeomFromGeoJSON($6),4326))`,
+    [p.id, p.tradingName, p.ownerName, p.document, JSON.stringify(p.coverageArea), JSON.stringify(p.address)]
+  );
+
+  res.status(201).send();
+});
+
+// Buscar parceiro por ID
+app.get("/partners/:id", async (req, res) => {
+  const { id } = req.params;
+  const result = await pool.query("SELECT * FROM partners WHERE id=$1", [id]);
+
+  if (!result.rows.length) return res.status(404).send();
+  res.json(result.rows[0]);
+});
+
+// Buscar parceiro mais próximo que cobre a área
+app.get("/partners/search", async (req, res) => {
+  const { lat, lng } = req.query;
+
+  const result = await pool.query(
+    `SELECT *,
+     ST_Distance(address, ST_SetSRID(ST_MakePoint($1,$2),4326)) AS distance
+     FROM partners
+     WHERE ST_Contains(coverage_area, ST_SetSRID(ST_MakePoint($1,$2),4326))
+     ORDER BY distance
+     LIMIT 1`,
+    [lng, lat]
+  );
+
+  if (!result.rows.length) return res.status(404).send();
+  res.json(result.rows[0]);
+});
+
+export default app;
+```
+
+---
+
+# ▶️ 9) Server (src/server.ts)
+
+```ts
+import app from "./app";
+
+app.listen(3000, () => {
+  console.log("API rodando em http://localhost:3000");
+});
+```
+
+---
+
+# 📖 10) README.md (modelo profissional)
+
+````md
+# Partner API
+
+## Rodar Localmente
+
+```bash
+docker-compose up -d
+npm install
+npm run dev
+````
+
+## Endpoints
+
+POST /partners
+GET /partners/{id}
+GET /partners/search?lat=&lng=
+
+## Produção
+
+Build Docker e deploy em AWS, GCP ou Heroku.
+
+````
+
+---
+# 🌍 11) Como testar
+
+## Criar parceiro
+
+```bash
+curl -X POST http://localhost:3000/partners -H "Content-Type: application/json" -d @partner.json
+````
+
+## Buscar parceiro mais próximo
+
+```bash
+curl "http://localhost:3000/partners/search?lat=-21.78&lng=-46.57"
+```
+
+---
+
+# 🧠 12) Explicação simples (iniciante)
+
+### 📍 Point
+
+É um ponto no mapa (longitude, latitude).
+
+### 🗺️ MultiPolygon
+
+É uma área no mapa (como um bairro).
+
+### ST_Contains
+
+Pergunta: **esse ponto está dentro dessa área?**
+
+### ST_Distance
+
+Calcula distância entre dois pontos.
+
+---
+
+
